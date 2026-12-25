@@ -23,9 +23,23 @@ import kotlin.math.abs
 
 data class Item(val name: String?, val number: String, val type: Int = 0, val date: Long = 0)
 
+fun isArabic(c: android.content.Context): Boolean {
+    val l = c.getSharedPreferences("s", 0).getString("lang", "ar")
+    return l == "ar" || (l == "sys" && java.util.Locale.getDefault().language == "ar")
+}
+
 class MainActivity : Activity() {
+    private var snapshot = ""
+    private val tone by lazy { android.media.ToneGenerator(android.media.AudioManager.STREAM_DTMF, 60) }
+    private fun on(k: String, def: Boolean = true) = prefs.getBoolean(k, def)
+    private fun num(k: String, def: Int) = prefs.getString(k, null)?.toInt() ?: def
+    private val dark get() = prefs.getString("theme", "light") == "dark"
+    private val pageColor get() = Color.parseColor(when (prefs.getString("theme", "light")) { "dark" -> "#121416"; "blue" -> "#E8F1FB"; else -> "#FFFFFF" })
+    private val barColor get() = if (prefs.getString("theme", "light") == "blue") "#123A66" else "#202326"
+    private fun shownNumber(n: String) = if (on("format", false)) android.telephony.PhoneNumberUtils.formatNumber(n, "EG") ?: n else n
+    private fun act(a: String, n: String) { when (a) { "call" -> call(n); "sms" -> sms(n); "wa" -> whatsapp(n) } }
     private val prefs by lazy { getSharedPreferences("s", MODE_PRIVATE) }
-    private val arabic get() = prefs.getBoolean("ar", true)
+    private val arabic get() = isArabic(this)
     private fun t(ar: String, en: String) = if (arabic) ar else en
     private var recents = listOf<Item>()
     private var contacts = listOf<Item>()
@@ -45,10 +59,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = if (arabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
-        val top = LinearLayout(this).apply { setBackgroundColor(Color.parseColor("#202326")); setPadding(dp(12), dp(4), dp(12), dp(4)) }
+        snapshot = prefs.all.toString()
+        if (on("full", false)) window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        requestedOrientation = if (on("rotate", false)) -1 else 1
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pageColor); layoutDirection = if (arabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
+        val top = LinearLayout(this).apply { setBackgroundColor(Color.parseColor(barColor)); setPadding(dp(12), dp(4), dp(12), dp(4)) }
         top.addView(TextView(this).apply { text = t("الهاتف", "Phone"); textSize = 20f; setTextColor(Color.WHITE) }, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(key("⚙", "#444A50", Color.WHITE) { settings() }, LinearLayout.LayoutParams(dp(52), dp(44)))
+        top.addView(key("⚙", "#444A50", Color.WHITE) { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }, LinearLayout.LayoutParams(dp(52), dp(44)))
         root.addView(top)
         val list = ListView(this).apply { adapter = this@MainActivity.adapter }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -57,6 +74,7 @@ class MainActivity : Activity() {
         input = EditText(this).apply {
             hint = t("اكتب اسم أو رقم", "Enter name or number"); inputType = InputType.TYPE_CLASS_TEXT
             showSoftInputOnFocus = false; gravity = Gravity.CENTER
+            if (dark) { setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY) }
         }
         bar.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         val del = key("⌫") { val s = input.text; if (s.isNotEmpty()) s.delete(s.length - 1, s.length) }
@@ -71,16 +89,21 @@ class MainActivity : Activity() {
             val row = LinearLayout(this)
             r.forEach { l ->
                 val d = l.take(1)
-                val k = key(l) { input.append(d) }
-                k.textSize = 16f
+                val k = key(if (on("abc")) l else d) {
+                    input.append(d)
+                    if (on("tones")) tone.startTone("123456789".indexOf(d).let { if (it >= 0) it + 1 else when (d) { "*" -> 10; "#" -> 11; else -> 0 } }, 120)
+                }
+                k.isHapticFeedbackEnabled = on("haptic")
+                k.setOnTouchListener { v, e -> if (e.action == MotionEvent.ACTION_DOWN && on("haptic")) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); false }
+                k.textSize = num("keyText", 16).toFloat()
                 k.setOnLongClickListener { if (d == "0") input.append("+") else if (d in "23456789") speed(d); true }
-                row.addView(k, cell())
+                row.addView(k, cell(h = num("padH", 62)))
             }
             pad.addView(row)
         }
         root.addView(pad)
 
-        val bottom = LinearLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(Color.parseColor("#202326")) }
+        val bottom = LinearLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(Color.parseColor(barColor)) }
         bottom.addView(key("⌨", "#444A50", Color.WHITE) { keyboard() }, cell())
         bottom.addView(key(t("اتصال", "Call"), "#8FCB45") {
             val n = input.text.toString()
@@ -106,7 +129,7 @@ class MainActivity : Activity() {
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, 0)
     }
 
-    override fun onResume() { super.onResume(); load() }
+    override fun onResume() { super.onResume(); if (snapshot != prefs.all.toString()) recreate() else load() }
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) = load()
     private fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
@@ -142,7 +165,7 @@ class MainActivity : Activity() {
             val found = recents.filter { matches(it, q) }
             val seen = found.map { digits(it.number) }.toSet()
             val typed = if (q.all { it in "0123456789*#+" }) listOf(Item(t("الرقم المكتوب", "Typed number"), q)) else listOf()
-            found + contacts.filter { digits(it.number) !in seen && matches(it, q) } + typed
+            found + (if (on("useContacts")) contacts.filter { digits(it.number) !in seen && matches(it, q) } else listOf()) + typed
         }
         adapter.notifyDataSetChanged()
     }
@@ -178,14 +201,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun settings() {
-        AlertDialog.Builder(this).setTitle(t("الإعدادات", "Settings"))
-            .setItems(arrayOf("العربية", "English", t("مسح الاتصال السريع", "Clear speed dial"))) { _, i ->
-                if (i < 2) { prefs.edit().putBoolean("ar", i == 0).apply(); recreate() }
-                else prefs.edit().apply { (2..9).forEach { remove("sp$it") } }.apply()
-            }.show()
-    }
-
     inner class Rows : BaseAdapter() {
         override fun getCount() = shown.size
         override fun getItem(p: Int) = shown[p]
@@ -199,12 +214,12 @@ class MainActivity : Activity() {
                 CallLog.Calls.REJECTED_TYPE -> t("مرفوضة", "Rejected") to "#B45309"
                 CallLog.Calls.INCOMING_TYPE -> t("واردة", "Incoming") to "#2E7D32"
                 CallLog.Calls.OUTGOING_TYPE -> t("صادرة", "Outgoing") to "#1565C0"
-                else -> "" to "#16181A"
+                else -> "" to if (dark) "#F4F4F4" else "#16181A"
             }
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(10)) }
-            row.addView(TextView(context()).apply { text = x.name?.takeIf { it.isNotEmpty() } ?: x.number; textSize = 19f; setTextColor(Color.parseColor(color)) })
+            row.addView(TextView(context()).apply { text = x.name?.takeIf { it.isNotEmpty() } ?: shownNumber(x.number); textSize = num("text", 19).toFloat(); setTextColor(tint(color)) })
             val time = if (x.date > 0) android.text.format.DateUtils.getRelativeTimeSpanString(x.date).toString() else ""
-            row.addView(TextView(context()).apply { text = listOf(x.number, label, time).filter { it.isNotEmpty() }.joinToString("  •  "); textSize = 13f; setTextColor(Color.parseColor(color)) })
+            row.addView(TextView(context()).apply { text = listOf(shownNumber(x.number), label, time).filter { it.isNotEmpty() }.joinToString("  •  "); textSize = 13f; setTextColor(tint(color)) })
 
             val gestures = GestureDetector(this@MainActivity, object : GestureDetector.SimpleOnGestureListener() {
                 override fun onSingleTapUp(e: MotionEvent): Boolean { call(x.number); return true }
@@ -222,15 +237,19 @@ class MainActivity : Activity() {
                 val dx = e.rawX - startX
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> { startX = e.rawX; startY = e.rawY }
-                    MotionEvent.ACTION_MOVE -> if (abs(dx) > dp(20) && abs(dx) > abs(e.rawY - startY)) {
+                    MotionEvent.ACTION_MOVE -> if (on("swipe") && abs(dx) > dp(20) && abs(dx) > abs(e.rawY - startY)) {
                         view.parent.requestDisallowInterceptTouchEvent(true); view.translationX = dx
                     }
-                    MotionEvent.ACTION_UP -> { view.translationX = 0f; if (dx > dp(100)) call(x.number) else if (dx < -dp(100)) sms(x.number) }
+                    MotionEvent.ACTION_UP -> { view.translationX = 0f; if (on("swipe")) { if (dx > dp(100)) act(prefs.getString("swipeR", "call")!!, x.number) else if (dx < -dp(100)) act(prefs.getString("swipeL", "sms")!!, x.number) } }
                     MotionEvent.ACTION_CANCEL -> view.translationX = 0f
                 }
                 true
             }
             return row
+        }
+        private fun tint(c: String): Int {
+            val x = Color.parseColor(c)
+            return if (!dark) x else Color.rgb((Color.red(x) + 255) / 2, (Color.green(x) + 255) / 2, (Color.blue(x) + 255) / 2)
         }
         private fun context() = this@MainActivity
     }
