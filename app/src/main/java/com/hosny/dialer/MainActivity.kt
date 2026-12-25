@@ -31,6 +31,10 @@ fun isArabic(c: android.content.Context): Boolean {
 
 class MainActivity : Activity() {
     private var snapshot = ""
+    private var allCalls = listOf<Item>()
+    private var missedMode = false
+    private lateinit var title: TextView
+    private fun line() = View(this).apply { setBackgroundColor(Color.parseColor(if (dark) "#3A3F44" else "#D6D6D6")) }
     private val tone by lazy { android.media.ToneGenerator(android.media.AudioManager.STREAM_DTMF, 60) }
     private fun on(k: String, def: Boolean = true) = prefs.getBoolean(k, def)
     private fun num(k: String, def: Int) = prefs.getString(k, null)?.toInt() ?: def
@@ -64,6 +68,11 @@ class MainActivity : Activity() {
         if (on("full", false)) window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         requestedOrientation = if (on("rotate", false)) -1 else 1
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pageColor); layoutDirection = if (arabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
+        title = TextView(this).apply {
+            text = t("← المكالمات الفائتة", "← Missed calls"); textSize = 19f; setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor(barColor))
+            setPadding(dp(16), dp(14), dp(16), dp(14)); visibility = View.GONE; setOnClickListener { missed(false) }
+        }
+        root.addView(title)
         val list = ListView(this).apply { adapter = this@MainActivity.adapter }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -78,7 +87,7 @@ class MainActivity : Activity() {
             override fun onScrollStateChanged(v: AbsListView?, state: Int) { if (state == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) pad.visibility = View.GONE }
             override fun onScroll(v: AbsListView?, a: Int, b: Int, c: Int) {}
         })
-        pad = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; elevation = dp(8).toFloat(); setBackgroundColor(pageColor) }
+        pad = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(pageColor) }
         val letters = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", "")
         "123456789*0#".map { it.toString() }.chunked(3).forEachIndexed { n, r ->
             val row = LinearLayout(this)
@@ -98,7 +107,9 @@ class MainActivity : Activity() {
             }
             pad.addView(row)
         }
+        pad.addView(line(), 0, LinearLayout.LayoutParams(-1, dp(1)))
         root.addView(pad)
+        root.addView(line(), -1, dp(1))
 
         val bottom = LinearLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(pageColor) }
         fun icon(x: String, click: () -> Unit) = key(x, "#00000000", Color.GRAY, click).also { it.stateListAnimator = null }
@@ -119,7 +130,7 @@ class MainActivity : Activity() {
         bottom.addView(green, LinearLayout.LayoutParams(dp(68), dp(68)).apply { setMargins(dp(12), dp(6), dp(12), dp(6)) })
         bottom.addView(View(this), cell())
         val del = icon("⌫") { val x = input.text; if (x.isNotEmpty()) x.delete(x.length - 1, x.length) }
-        del.setOnLongClickListener { input.text.clear(); true }
+        del.setOnLongClickListener { if (input.text.isEmpty()) missed(true) else input.text.clear(); true }
         bottom.addView(del, cell())
         root.addView(bottom)
         setContentView(root)
@@ -132,6 +143,16 @@ class MainActivity : Activity() {
         intent?.data?.takeIf { it.scheme == "tel" }?.let { input.setText(it.schemeSpecificPart) }
         requestPermissions(arrayOf(READ_CALL_LOG, READ_CONTACTS, CALL_PHONE, READ_PHONE_STATE, "android.permission.READ_PHONE_NUMBERS"), 1)
     }
+
+    private fun missed(open: Boolean) {
+        missedMode = open
+        title.visibility = if (open) View.VISIBLE else View.GONE
+        pad.visibility = if (open) View.GONE else View.VISIBLE
+        filter()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (missedMode) missed(false) else super.onBackPressed() }
 
     private fun keyboard() {
         pad.visibility = View.GONE
@@ -164,7 +185,8 @@ class MainActivity : Activity() {
             val p = byNumber[k]
             x.copy(name = p?.name ?: x.name, photo = p?.photo, star = p?.star == true, kind = p?.kind ?: "", count = calls.size)
         }
-        runOnUiThread { recents = merged; contacts = c.distinctBy { same(it.number) }; filter() }
+        val every = r.map { x -> val p = byNumber[same(x.number)]; x.copy(name = p?.name ?: x.name, photo = p?.photo, star = p?.star == true, kind = p?.kind ?: "") }
+        runOnUiThread { allCalls = every; recents = merged; contacts = c.distinctBy { same(it.number) }; filter() }
     }.start()
 
     private fun same(n: String) = digits(n).takeLast(10).ifEmpty { n }
@@ -181,7 +203,7 @@ class MainActivity : Activity() {
 
     private fun filter() {
         val q = input.text.toString().trim()
-        shown = if (q.isEmpty()) recents else {
+        shown = if (missedMode) allCalls.filter { it.type == CallLog.Calls.MISSED_TYPE && (q.isEmpty() || matches(it, q)) } else if (q.isEmpty()) recents else {
             val found = recents.filter { matches(it, q) }
             val seen = found.map { same(it.number) }.toSet()
             val typed = if (q.all { it in "0123456789*#+" }) listOf(Item(t("الرقم المكتوب", "Typed number"), q)) else listOf()
@@ -199,6 +221,8 @@ class MainActivity : Activity() {
         try {
             val sims = if (has(READ_PHONE_STATE)) tm.callCapablePhoneAccounts else emptyList()
             if (sims.size < 2) { tm.placeCall(uri, Bundle()); return }
+            val fixed = sims.getOrNull((prefs.getString("sim", "0") ?: "0").toInt() - 1)
+            if (fixed != null) { tm.placeCall(uri, Bundle().apply { putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, fixed) }); return }
             val names = sims.mapIndexed { i, h ->
                 val label = try { tm.getPhoneAccount(h)?.label?.toString() } catch (e: SecurityException) { null }
                 label ?: "SIM ${i + 1}"
@@ -220,6 +244,36 @@ class MainActivity : Activity() {
         var d = digits(n)
         d = when { d.startsWith("00") -> d.drop(2); d.startsWith("01") && d.length == 11 -> "2$d"; else -> d }
         open("https://wa.me/$d")
+    }
+
+    private fun details(x: Item) {
+        val history = allCalls.filter { same(it.number) == same(x.number) }.take(20).map {
+            val type = when (it.type) {
+                CallLog.Calls.MISSED_TYPE -> t("فائتة", "Missed")
+                CallLog.Calls.OUTGOING_TYPE -> t("صادرة", "Outgoing")
+                CallLog.Calls.INCOMING_TYPE -> t("واردة", "Incoming")
+                else -> t("أخرى", "Other")
+            }
+            "$type  •  ${android.text.format.DateUtils.getRelativeTimeSpanString(it.date)}  •  ${android.text.format.DateUtils.formatElapsedTime(it.dur)}"
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        fun action(label: String, run: () -> Unit) = box.addView(Button(this).apply { text = label; isAllCaps = false; setOnClickListener { run() } })
+        box.addView(TextView(this).apply { text = "${x.kind} ${shownNumber(x.number)}".trim(); textSize = 20f; gravity = Gravity.CENTER })
+        action(t("اتصال", "Call")) { call(x.number) }
+        action(t("رسالة", "SMS")) { sms(x.number) }
+        action("WhatsApp") { whatsapp(x.number) }
+        val saved = contacts.any { same(it.number) == same(x.number) }
+        action(if (saved) t("فتح جهة الاتصال", "Open contact") else t("إضافة لجهات الاتصال", "Add to contacts")) {
+            val i = if (saved) Intent(Intent.ACTION_VIEW, Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(x.number)))
+                else Intent(Intent.ACTION_INSERT, android.provider.ContactsContract.Contacts.CONTENT_URI).putExtra("phone", x.number)
+            if (saved) contentResolver.query(i.data!!, arrayOf("_id", "lookup"), null, null, null)?.use {
+                if (it.moveToFirst()) i.data = android.provider.ContactsContract.Contacts.getLookupUri(it.getLong(0), it.getString(1))
+            }
+            try { startActivity(i) } catch (e: Exception) { Toast.makeText(this, t("مفيش تطبيق مناسب", "No app found"), Toast.LENGTH_SHORT).show() }
+        }
+        history.forEach { box.addView(TextView(this).apply { text = it; textSize = 14f; setPadding(0, dp(8), 0, 0) }) }
+        AlertDialog.Builder(this).setTitle(x.name ?: x.number).setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton(t("إغلاق", "Close"), null).show()
     }
 
     private fun speed(k: String) {
@@ -278,7 +332,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(dp(5), dp(58)).apply { marginStart = dp(6) })
 
             val gestures = GestureDetector(this@MainActivity, object : GestureDetector.SimpleOnGestureListener() {
-                override fun onSingleTapUp(e: MotionEvent): Boolean { call(x.number); return true }
+                override fun onSingleTapUp(e: MotionEvent): Boolean { details(x); return true }
                 override fun onLongPress(e: MotionEvent) {
                     AlertDialog.Builder(this@MainActivity).setTitle(x.number)
                         .setItems(arrayOf(t("واتساب", "WhatsApp"), t("رسالة", "SMS"), t("اتصال", "Call"))) { _, i ->
