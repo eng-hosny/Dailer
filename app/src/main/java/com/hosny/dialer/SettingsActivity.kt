@@ -51,7 +51,7 @@ class SettingsActivity : PreferenceActivity() {
             }
         })
         g = group(t("عن البرنامج", "About"))
-        g.addPreference(Preference(this).apply { title = t("الإصدار", "Version"); summary = "0.2" })
+        g.addPreference(Preference(this).apply { title = t("الإصدار", "Version"); summary = "0.3" })
         g.addPreference(Preference(this).apply { title = t("المطور", "Developer"); summary = "م. محمد حسني سيد\neng_hosnysayed@yahoo.com" })
     }
 }
