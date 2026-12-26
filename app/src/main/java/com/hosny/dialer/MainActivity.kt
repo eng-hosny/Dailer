@@ -315,34 +315,72 @@ class MainActivity : Activity() {
         open("https://wa.me/$d")
     }
 
+    private fun card(color: String, radius: Int = 16) = GradientDrawable().apply { setColor(Color.parseColor(color)); cornerRadius = dp(radius).toFloat() }
+    private fun circle(color: String) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(color)) }
+
+    // Full-screen history page: header, round action buttons, then calls grouped by day
     private fun details(x: Item) {
-        val history = allCalls.filter { same(it.number) == same(x.number) }.take(20).map {
-            val type = when (it.type) {
-                CallLog.Calls.MISSED_TYPE -> t("فائتة", "Missed")
-                CallLog.Calls.OUTGOING_TYPE -> t("صادرة", "Outgoing")
-                CallLog.Calls.INCOMING_TYPE -> t("واردة", "Incoming")
-                else -> t("أخرى", "Other")
-            }
-            "$type  •  ${android.text.format.DateUtils.getRelativeTimeSpanString(it.date)}  •  ${android.text.format.DateUtils.formatElapsedTime(it.dur)}"
+        val dialog = android.app.Dialog(this, if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+        val ink = if (dark) Color.WHITE else Color.parseColor("#16181A")
+        val surface = if (dark) "#22262A" else "#FFFFFF"
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(24))
+            layoutDirection = if (arabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
-        fun action(label: String, run: () -> Unit) = box.addView(Button(this).apply { text = label; isAllCaps = false; setOnClickListener { run() } })
-        box.addView(TextView(this).apply { text = "${x.kind} ${shownNumber(x.number)}".trim(); textSize = 20f; gravity = Gravity.CENTER })
-        action(t("اتصال", "Call")) { call(x.number) }
-        action(t("رسالة", "SMS")) { sms(x.number) }
-        action("WhatsApp") { whatsapp(x.number) }
-        val saved = contacts.any { same(it.number) == same(x.number) }
-        action(if (saved) t("فتح جهة الاتصال", "Open contact") else t("إضافة لجهات الاتصال", "Add to contacts")) {
-            val i = if (saved) Intent(Intent.ACTION_VIEW, Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(x.number)))
-                else Intent(Intent.ACTION_INSERT, android.provider.ContactsContract.Contacts.CONTENT_URI).putExtra("phone", x.number)
-            if (saved) contentResolver.query(i.data!!, arrayOf("_id", "lookup"), null, null, null)?.use {
-                if (it.moveToFirst()) i.data = android.provider.ContactsContract.Contacts.getLookupUri(it.getLong(0), it.getString(1))
-            }
-            try { startActivity(i) } catch (e: Exception) { Toast.makeText(this, t("مفيش تطبيق مناسب", "No app found"), Toast.LENGTH_SHORT).show() }
+        fun label(v: String, size: Float, c: Int = ink, bold: Boolean = false) = TextView(this).apply {
+            text = v; textSize = size; setTextColor(c); if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
         }
-        history.forEach { box.addView(TextView(this).apply { text = it; textSize = 14f; setPadding(0, dp(8), 0, 0) }) }
-        AlertDialog.Builder(this).setTitle(x.name ?: x.number).setView(ScrollView(this).apply { addView(box) })
-            .setNegativeButton(t("إغلاق", "Close"), null).show()
+        val face = ImageView(this).apply {
+            val bitmap = x.photo?.let { photo(it) }
+            if (bitmap != null) { setImageBitmap(bitmap); scaleType = ImageView.ScaleType.CENTER_CROP }
+            else { setImageResource(R.drawable.ic_person); setColorFilter(Color.WHITE); setPadding(dp(22), dp(22), dp(22), dp(22)) }
+            background = circle("#9AA5AD"); clipToOutline = true
+        }
+        page.addView(face, LinearLayout.LayoutParams(dp(104), dp(104)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        page.addView(label(x.name?.takeIf { it.isNotEmpty() } ?: shownNumber(x.number), 24f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) })
+        page.addView(label("${x.kind} ${shownNumber(x.number)}".trim(), 15f, Color.GRAY).apply { gravity = Gravity.CENTER })
+
+        val actions = LinearLayout(this).apply { setPadding(0, dp(18), 0, dp(10)) }
+        fun action(icon: Int, name: String, color: String, run: () -> Unit) {
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setOnClickListener { run() } }
+            val round = ImageView(this).apply { setImageResource(icon); setColorFilter(Color.WHITE); background = circle(color); setPadding(dp(15), dp(15), dp(15), dp(15)) }
+            column.addView(round, dp(54), dp(54))
+            column.addView(label(name, 12f).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+            actions.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        action(R.drawable.ic_all, t("اتصال", "Call"), "#1E9E5A") { call(x.number) }
+        action(R.drawable.ic_chat, t("رسالة", "SMS"), "#0277BD") { sms(x.number) }
+        action(R.drawable.ic_chat, "WhatsApp", "#25D366") { whatsapp(x.number) }
+        action(R.drawable.ic_person, t("جهة الاتصال", "Contact"), "#7E57C2") { openWith(x.number) }
+        page.addView(actions)
+
+        var day = ""
+        val calls = allCalls.filter { same(it.number) == same(x.number) }.take(50)
+        if (calls.isEmpty()) page.addView(label(t("مفيش مكالمات", "No calls yet"), 15f, Color.GRAY).apply { gravity = Gravity.CENTER })
+        calls.forEach { c ->
+            val d = when {
+                android.text.format.DateUtils.isToday(c.date) -> t("النهارده", "Today")
+                android.text.format.DateUtils.isToday(c.date + 86_400_000L) -> t("امبارح", "Yesterday")
+                else -> android.text.format.DateFormat.getMediumDateFormat(this).format(java.util.Date(c.date))
+            }
+            if (d != day) { day = d; page.addView(label(d, 13f, Color.GRAY, true).apply { setPadding(dp(4), dp(14), dp(4), dp(2)) }) }
+            val (name, color, icon) = when (c.type) {
+                CallLog.Calls.MISSED_TYPE -> Triple(t("فائتة", "Missed"), "#C62828", R.drawable.ic_missed)
+                CallLog.Calls.REJECTED_TYPE -> Triple(t("مرفوضة", "Rejected"), "#B45309", R.drawable.ic_missed)
+                CallLog.Calls.OUTGOING_TYPE -> Triple(t("صادرة", "Outgoing"), "#1E9E5A", R.drawable.ic_out)
+                else -> Triple(t("مستلمة", "Received"), "#0277BD", R.drawable.ic_in)
+            }
+            val item = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = card(surface); setPadding(dp(14), dp(12), dp(14), dp(12)) }
+            item.addView(ImageView(this).apply { setImageResource(icon); setColorFilter(Color.parseColor(color)) }, dp(24), dp(24))
+            val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(14), 0) }
+            text.addView(label(name, 16f, bold = true))
+            text.addView(label(android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(c.date)), 13f, Color.GRAY))
+            item.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+            item.addView(label(android.text.format.DateUtils.formatElapsedTime(c.dur), 14f, Color.GRAY))
+            page.addView(item, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        dialog.setContentView(ScrollView(this).apply { setBackgroundColor(Color.parseColor(if (dark) "#121416" else "#F2F4F6")); addView(page) })
+        dialog.show()
     }
 
     // Opens the contact's page in whichever contacts app the phone uses; unsaved numbers open "new contact"
@@ -357,6 +395,12 @@ class MainActivity : Activity() {
         val intent = page?.let { Intent(Intent.ACTION_VIEW).setDataAndType(it, android.provider.ContactsContract.Contacts.CONTENT_ITEM_TYPE) }
             ?: Intent(Intent.ACTION_INSERT, cc).putExtra("phone", n)
         try { startActivity(intent) } catch (e: Exception) { Toast.makeText(this, t("مفيش تطبيق مناسب", "No app found"), Toast.LENGTH_SHORT).show() }
+    }
+
+    // Android has no standard "history of one number" intent, so this opens the other app's call log
+    private fun openHistory(x: Item) {
+        try { startActivity(Intent(Intent.ACTION_VIEW).setType(CallLog.Calls.CONTENT_TYPE)) }
+        catch (e: Exception) { details(x) }
     }
 
     private fun speed(k: String) {
@@ -415,13 +459,13 @@ class MainActivity : Activity() {
                 val gestures = GestureDetector(this@MainActivity, object : GestureDetector.SimpleOnGestureListener() {
                     override fun onSingleTapUp(e: MotionEvent): Boolean {
                         val onPhoto = if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) e.x > row.width - dp(72) else e.x < dp(72)
-                        if (onPhoto) details(item) else openWith(item.number)
+                        if (onPhoto) openHistory(item) else openWith(item.number)
                         return true
                     }
                     override fun onLongPress(e: MotionEvent) {
                         AlertDialog.Builder(this@MainActivity).setTitle(item.number)
-                            .setItems(arrayOf(t("واتساب", "WhatsApp"), t("رسالة", "SMS"), t("اتصال", "Call"))) { _, i ->
-                                when (i) { 0 -> whatsapp(item.number); 1 -> sms(item.number); else -> call(item.number) }
+                            .setItems(arrayOf(t("واتساب", "WhatsApp"), t("رسالة", "SMS"), t("اتصال", "Call"), t("سجل الرقم", "Number history"))) { _, i ->
+                                when (i) { 0 -> whatsapp(item.number); 1 -> sms(item.number); 2 -> call(item.number); else -> details(item) }
                             }.show()
                     }
                 })
