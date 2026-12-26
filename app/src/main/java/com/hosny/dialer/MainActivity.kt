@@ -133,11 +133,11 @@ class MainActivity : Activity() {
         pad = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(paint("pad", String.format("#%08X", pageColor))) }
         val letters = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", "")
         "123456789*0#".map { it.toString() }.chunked(3).forEachIndexed { n, r ->
-            val row = LinearLayout(this)
+            val row = LinearLayout(this).apply { isBaselineAligned = false }
             r.forEachIndexed { m, d ->
                 val sub = if (on("abc") || d == "0") letters[n * 3 + m] else ""
                 val stacked = skinFlag("stacked")
-                val label = android.text.SpannableString(if (stacked) "$d\n$sub" else "$d $sub")
+                val label = android.text.SpannableString(if (stacked) "$d\n${sub.ifEmpty { if (d == "1") "∞" else "\u00A0" }}" else "$d $sub")
                 label.setSpan(android.text.style.RelativeSizeSpan(0.45f), 1, label.length, 0)
                 label.setSpan(android.text.style.ForegroundColorSpan(Color.GRAY), 1, label.length, 0)
                 val k = key("", "#00000000", paint("key_text", if (dark) "#FFFFFF" else "#000000")) {
@@ -207,6 +207,20 @@ class MainActivity : Activity() {
             frame.addView(list, -1, -1)
             frame.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
             root.addView(frame, at, LinearLayout.LayoutParams(-1, 0, 1f))
+            overlay.background = GradientDrawable().apply {
+                setColor(paint("pad", "#B3FFFFFF"))
+                val r = dp(24).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+            overlay.setPadding(dp(10), dp(8), dp(10), dp(10))
+            if (skinFlag("round_sides")) {
+                for (button in listOf(people, del)) {
+                    button.layoutParams = LinearLayout.LayoutParams(dp(58), dp(58)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
+                    button.setPadding(dp(15), dp(15), dp(15), dp(15))
+                    button.scaleType = ImageView.ScaleType.FIT_CENTER
+                }
+                green.layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f).apply { setMargins(dp(14), dp(4), dp(14), dp(4)) }
+            }
             list.clipToPadding = false
             overlay.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                 if (list.paddingBottom != v.height) list.post { list.setPadding(0, 0, 0, v.height) }
