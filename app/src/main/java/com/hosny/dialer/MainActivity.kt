@@ -56,6 +56,16 @@ class MainActivity : Activity() {
         val id = res.getIdentifier(name, "drawable", skinPackage)
         return if (id == 0) null else res.getDrawable(id, null)
     }
+    private fun skinFlag(name: String): Boolean {
+        val res = skin ?: return false
+        val id = res.getIdentifier(name, "bool", skinPackage)
+        return id != 0 && res.getBoolean(id)
+    }
+    private fun skinText(name: String): String? {
+        val res = skin ?: return null
+        val id = res.getIdentifier(name, "string", skinPackage)
+        return if (id == 0) null else res.getString(id)
+    }
     private val dark get() = prefs.getString("theme", "light") == "dark" || Color.luminance(paint("page", "#FFFFFF")) < 0.4f
     private val pageColor get() = paint("page", when (prefs.getString("theme", "light")) { "dark" -> "#121416"; "blue" -> "#E8F1FB"; else -> "#FFFFFF" })
     private val barColor get() = if (prefs.getString("theme", "light") == "blue") "#123A66" else "#202326"
@@ -126,7 +136,8 @@ class MainActivity : Activity() {
             val row = LinearLayout(this)
             r.forEachIndexed { m, d ->
                 val sub = if (on("abc") || d == "0") letters[n * 3 + m] else ""
-                val label = android.text.SpannableString("$d $sub")
+                val stacked = skinFlag("stacked")
+                val label = android.text.SpannableString(if (stacked) "$d\n$sub" else "$d $sub")
                 label.setSpan(android.text.style.RelativeSizeSpan(0.45f), 1, label.length, 0)
                 label.setSpan(android.text.style.ForegroundColorSpan(Color.GRAY), 1, label.length, 0)
                 val k = key("", "#00000000", paint("key_text", if (dark) "#FFFFFF" else "#000000")) {
@@ -135,6 +146,8 @@ class MainActivity : Activity() {
                 }
                 k.background = GradientDrawable().apply { setColor(paint("key_bg", if (dark) "#2A2E32" else "#FFFFFF")); cornerRadius = dp(40).toFloat(); setStroke(dp(1), paint("key_stroke", "#C4C8CC")) }
                 k.text = label; k.textSize = num("keyText", 16) * 2f; k.stateListAnimator = null
+                skinDrawable("key")?.let { k.background = it }
+                if (stacked) { k.textSize = num("keyText", 16) * 1.7f; k.includeFontPadding = false; k.setPadding(0, 0, 0, 0); k.minHeight = 0; k.minimumHeight = 0 }
                 k.setOnTouchListener { v, e -> if (e.action == MotionEvent.ACTION_DOWN && on("haptic")) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); false }
                 k.setOnLongClickListener { if (d == "0") input.append("+") else if (d in "23456789") speed(d); true }
                 row.addView(k, cell(h = num("padH", 62)))
@@ -149,12 +162,17 @@ class MainActivity : Activity() {
         val people = picture(R.drawable.ic_person) { open("content://contacts/people/") }
         people.setOnLongClickListener { keyboard(); true }
         bottom.addView(people, cell())
-        val green = ImageButton(this).apply {
+        val callText = skinText("call_text")
+        val green: View = if (callText != null) Button(this).apply {
+            text = callText; isAllCaps = false; textSize = 22f; setTextColor(Color.WHITE); stateListAnimator = null
+            background = skinDrawable("call_button")
+        } else ImageButton(this).apply {
             val custom = skinDrawable("call_button")
             if (custom != null) setImageDrawable(custom) else setImageResource(R.drawable.call_pill)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            background = null; setPadding(0, 0, 0, 0); contentDescription = t("اتصال", "Call")
+            background = null; setPadding(0, 0, 0, 0)
         }
+        green.contentDescription = t("اتصال", "Call")
         green.setOnClickListener {
             if (pad.visibility != View.VISIBLE) pad.visibility = View.VISIBLE
             else {
@@ -163,11 +181,37 @@ class MainActivity : Activity() {
                 if (target != null) call(target)
             }
         }
-        bottom.addView(green, LinearLayout.LayoutParams(dp(134), dp(60)).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
+        bottom.addView(green, if (callText != null) cell(2.8f, 58)
+            else LinearLayout.LayoutParams(dp(134), dp(60)).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         val del = picture(R.drawable.ic_del) { val x = input.text; if (x.isNotEmpty()) x.delete(x.length - 1, x.length) }
         del.setOnLongClickListener { if (input.text.isEmpty()) select(1) else input.text.clear(); true }
         bottom.addView(del, cell())
         root.addView(bottom)
+        for ((button, icon) in listOf(people to "ic_contacts", del to "ic_delete")) {
+            val back = skinDrawable("side_button") ?: continue
+            button.background = back
+            skinDrawable(icon)?.let { button.clearColorFilter(); button.setImageDrawable(it) }
+            button.layoutParams = cell(1f, 58)
+        }
+        if (skinFlag("floating")) {
+            // Keypad sits over the call list so the list shows through its translucent background
+            val at = root.indexOfChild(list)
+            root.removeView(list); root.removeView(pad); root.removeView(bottom)
+            root.removeViewAt(at)
+            pad.setBackgroundColor(Color.TRANSPARENT); bottom.setBackgroundColor(Color.TRANSPARENT)
+            val overlay = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; isClickable = true
+                setBackgroundColor(paint("pad", "#CC000000")); addView(pad); addView(bottom)
+            }
+            val frame = FrameLayout(this)
+            frame.addView(list, -1, -1)
+            frame.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            root.addView(frame, at, LinearLayout.LayoutParams(-1, 0, 1f))
+            list.clipToPadding = false
+            overlay.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (list.paddingBottom != v.height) list.post { list.setPadding(0, 0, 0, v.height) }
+            }
+        }
         setContentView(root)
 
         input.addTextChangedListener(object : TextWatcher {

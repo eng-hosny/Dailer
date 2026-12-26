@@ -56,7 +56,7 @@ class SettingsActivity : PreferenceActivity() {
         g = group(t("الاتصال", "Calling"))
         list(g, "sim", t("الشريحة الافتراضية", "Default SIM"), arrayOf(t("اسأل دايمًا", "Ask always"), "SIM 1", "SIM 2"), arrayOf("0", "1", "2"), "0")
         g = group(t("عن البرنامج", "About"))
-        g.addPreference(Preference(this).apply { title = t("الإصدار", "Version"); summary = "1.4" })
+        g.addPreference(Preference(this).apply { title = t("الإصدار", "Version"); summary = "1.5" })
         g.addPreference(Preference(this).apply { title = t("المطور", "Developer"); summary = "م. محمد حسني سيد\neng_hosnysayed@yahoo.com" })
     }
 }
