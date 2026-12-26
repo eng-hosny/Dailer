@@ -1,0 +1,7 @@
+plugins { id 'com.android.application' }
+android {
+  namespace 'com.hosny.dialer.theme.htc'
+  compileSdk 34
+  defaultConfig { applicationId 'com.hosny.dialer.theme.htc'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+  signingConfigs { debug { storeFile file('../app/dialer.p12'); storeType 'pkcs12'; storePassword 'e9cc579f1c9bb34094e6241965d72ac7'; keyAlias 'dialer'; keyPassword 'e9cc579f1c9bb34094e6241965d72ac7' } }
+}

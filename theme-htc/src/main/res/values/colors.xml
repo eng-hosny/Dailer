@@ -1,0 +1,12 @@
+<resources>
+  <color name="page">#FFFFFF</color>
+  <color name="text">#16181A</color>
+  <color name="divider">#B8BDC2</color>
+  <color name="pad">#70777D</color>
+  <color name="key_bg">#ECEEF0</color>
+  <color name="key_text">#16181A</color>
+  <color name="key_stroke">#4D5358</color>
+  <color name="missed">#C62828</color>
+  <color name="incoming">#0277BD</color>
+  <color name="outgoing">#4E8F17</color>
+</resources>

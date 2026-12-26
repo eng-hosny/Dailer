@@ -34,12 +34,30 @@ class MainActivity : Activity() {
     private var allCalls = listOf<Item>()
     private var tab = 0
     private val tabs = mutableListOf<TextView>()
-    private fun line() = View(this).apply { setBackgroundColor(Color.parseColor(if (dark) "#3A3F44" else "#D6D6D6")) }
+    private fun line() = View(this).apply { setBackgroundColor(paint("divider", if (dark) "#3A3F44" else "#D6D6D6")) }
     private val tone by lazy { android.media.ToneGenerator(android.media.AudioManager.STREAM_DTMF, 60) }
     private fun on(k: String, def: Boolean = true) = prefs.getBoolean(k, def)
     private fun num(k: String, def: Int) = prefs.getString(k, null)?.toInt() ?: def
-    private val dark get() = prefs.getString("theme", "light") == "dark"
-    private val pageColor get() = Color.parseColor(when (prefs.getString("theme", "light")) { "dark" -> "#121416"; "blue" -> "#E8F1FB"; else -> "#FFFFFF" })
+    // Installed theme APK (if selected): only its colors and drawables are read, never code
+    private val skinPackage get() = prefs.getString("theme", "light")!!.removePrefix("pkg:")
+    private val skin by lazy {
+        if (prefs.getString("theme", "light")!!.startsWith("pkg:"))
+            try { packageManager.getResourcesForApplication(skinPackage) } catch (e: Exception) { null }
+        else null
+    }
+    private fun hex(name: String, def: String): String {
+        val res = skin ?: return def
+        val id = res.getIdentifier(name, "color", skinPackage)
+        return if (id == 0) def else String.format("#%08X", res.getColor(id, null))
+    }
+    private fun paint(name: String, def: String) = Color.parseColor(hex(name, def))
+    private fun skinDrawable(name: String): android.graphics.drawable.Drawable? {
+        val res = skin ?: return null
+        val id = res.getIdentifier(name, "drawable", skinPackage)
+        return if (id == 0) null else res.getDrawable(id, null)
+    }
+    private val dark get() = prefs.getString("theme", "light") == "dark" || Color.luminance(paint("page", "#FFFFFF")) < 0.4f
+    private val pageColor get() = paint("page", when (prefs.getString("theme", "light")) { "dark" -> "#121416"; "blue" -> "#E8F1FB"; else -> "#FFFFFF" })
     private val barColor get() = if (prefs.getString("theme", "light") == "blue") "#123A66" else "#202326"
     private fun shownNumber(n: String) = if (on("format", false)) android.telephony.PhoneNumberUtils.formatNumber(n, "EG") ?: n else n
     private fun act(a: String, n: String) { when (a) { "call" -> call(n); "sms" -> sms(n); "wa" -> whatsapp(n) } }
@@ -83,8 +101,8 @@ class MainActivity : Activity() {
         root.addView(search)
         val strip = LinearLayout(this)
         tabs.clear()
-        listOf(Triple(R.drawable.ic_all, t("الكل", "All calls"), "#1E9E5A"), Triple(R.drawable.ic_missed, t("فائتة", "Missed"), "#C62828"),
-            Triple(R.drawable.ic_in, t("مستلمة", "Received"), "#0277BD"), Triple(R.drawable.ic_out, t("صادرة", "Outgoing"), "#1E9E5A"),
+        listOf(Triple(R.drawable.ic_all, t("الكل", "All calls"), hex("outgoing", "#1E9E5A")), Triple(R.drawable.ic_missed, t("فائتة", "Missed"), hex("missed", "#C62828")),
+            Triple(R.drawable.ic_in, t("مستلمة", "Received"), hex("incoming", "#0277BD")), Triple(R.drawable.ic_out, t("صادرة", "Outgoing"), hex("outgoing", "#1E9E5A")),
             Triple(R.drawable.ic_star, t("المفضلة", "Favorites"), "#F5A000")).forEachIndexed { i, (ic, name, c) ->
             val v = TextView(this).apply { text = name; textSize = 12f; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)); setOnClickListener { select(i) } }
             v.setCompoundDrawables(null, drawable(ic, Color.parseColor(c), 22), null, null)
@@ -102,7 +120,7 @@ class MainActivity : Activity() {
             override fun onScrollStateChanged(v: AbsListView?, state: Int) { if (state == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) pad.visibility = View.GONE }
             override fun onScroll(v: AbsListView?, a: Int, b: Int, c: Int) {}
         })
-        pad = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(pageColor) }
+        pad = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; setBackgroundColor(paint("pad", String.format("#%08X", pageColor))) }
         val letters = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", "")
         "123456789*0#".map { it.toString() }.chunked(3).forEachIndexed { n, r ->
             val row = LinearLayout(this)
@@ -111,11 +129,11 @@ class MainActivity : Activity() {
                 val label = android.text.SpannableString("$d $sub")
                 label.setSpan(android.text.style.RelativeSizeSpan(0.45f), 1, label.length, 0)
                 label.setSpan(android.text.style.ForegroundColorSpan(Color.GRAY), 1, label.length, 0)
-                val k = key("", "#00000000", if (dark) Color.WHITE else Color.BLACK) {
+                val k = key("", "#00000000", paint("key_text", if (dark) "#FFFFFF" else "#000000")) {
                     input.append(d)
                     if (on("tones")) tone.startTone("123456789".indexOf(d).let { if (it >= 0) it + 1 else when (d) { "*" -> 10; "#" -> 11; else -> 0 } }, 120)
                 }
-                k.background = GradientDrawable().apply { setColor(Color.parseColor(if (dark) "#2A2E32" else "#FFFFFF")); cornerRadius = dp(40).toFloat(); setStroke(dp(1), Color.parseColor("#C4C8CC")) }
+                k.background = GradientDrawable().apply { setColor(paint("key_bg", if (dark) "#2A2E32" else "#FFFFFF")); cornerRadius = dp(40).toFloat(); setStroke(dp(1), paint("key_stroke", "#C4C8CC")) }
                 k.text = label; k.textSize = num("keyText", 16) * 2f; k.stateListAnimator = null
                 k.setOnTouchListener { v, e -> if (e.action == MotionEvent.ACTION_DOWN && on("haptic")) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); false }
                 k.setOnLongClickListener { if (d == "0") input.append("+") else if (d in "23456789") speed(d); true }
@@ -132,7 +150,9 @@ class MainActivity : Activity() {
         people.setOnLongClickListener { keyboard(); true }
         bottom.addView(people, cell())
         val green = ImageButton(this).apply {
-            setImageResource(R.drawable.call_pill); scaleType = ImageView.ScaleType.FIT_CENTER
+            val custom = skinDrawable("call_button")
+            if (custom != null) setImageDrawable(custom) else setImageResource(R.drawable.call_pill)
+            scaleType = ImageView.ScaleType.FIT_CENTER
             background = null; setPadding(0, 0, 0, 0); contentDescription = t("اتصال", "Call")
         }
         green.setOnClickListener {
@@ -348,8 +368,8 @@ class MainActivity : Activity() {
             column.addView(label(name, 12f).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
             actions.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        action(R.drawable.ic_all, t("اتصال", "Call"), "#1E9E5A") { call(x.number) }
-        action(R.drawable.ic_chat, t("رسالة", "SMS"), "#0277BD") { sms(x.number) }
+        action(R.drawable.ic_all, t("اتصال", "Call"), hex("outgoing", "#1E9E5A")) { call(x.number) }
+        action(R.drawable.ic_chat, t("رسالة", "SMS"), hex("incoming", "#0277BD")) { sms(x.number) }
         action(R.drawable.ic_chat, "WhatsApp", "#25D366") { whatsapp(x.number) }
         action(R.drawable.ic_person, t("جهة الاتصال", "Contact"), "#7E57C2") { openWith(x.number) }
         page.addView(actions)
@@ -365,10 +385,10 @@ class MainActivity : Activity() {
             }
             if (d != day) { day = d; page.addView(label(d, 13f, Color.GRAY, true).apply { setPadding(dp(4), dp(14), dp(4), dp(2)) }) }
             val (name, color, icon) = when (c.type) {
-                CallLog.Calls.MISSED_TYPE -> Triple(t("فائتة", "Missed"), "#C62828", R.drawable.ic_missed)
+                CallLog.Calls.MISSED_TYPE -> Triple(t("فائتة", "Missed"), hex("missed", "#C62828"), R.drawable.ic_missed)
                 CallLog.Calls.REJECTED_TYPE -> Triple(t("مرفوضة", "Rejected"), "#B45309", R.drawable.ic_missed)
-                CallLog.Calls.OUTGOING_TYPE -> Triple(t("صادرة", "Outgoing"), "#1E9E5A", R.drawable.ic_out)
-                else -> Triple(t("مستلمة", "Received"), "#0277BD", R.drawable.ic_in)
+                CallLog.Calls.OUTGOING_TYPE -> Triple(t("صادرة", "Outgoing"), hex("outgoing", "#1E9E5A"), R.drawable.ic_out)
+                else -> Triple(t("مستلمة", "Received"), hex("incoming", "#0277BD"), R.drawable.ic_in)
             }
             val item = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = card(surface); setPadding(dp(14), dp(12), dp(14), dp(12)) }
             item.addView(ImageView(this).apply { setImageResource(icon); setColorFilter(Color.parseColor(color)) }, dp(24), dp(24))
@@ -482,13 +502,13 @@ class MainActivity : Activity() {
                 item = x
                 row.translationX = 0f
                 val (label, color) = when (x.type) {
-                    CallLog.Calls.MISSED_TYPE -> t("فائتة", "Missed") to "#C62828"
+                    CallLog.Calls.MISSED_TYPE -> t("فائتة", "Missed") to hex("missed", "#C62828")
                     CallLog.Calls.REJECTED_TYPE -> t("مرفوضة", "Rejected") to "#B45309"
-                    CallLog.Calls.INCOMING_TYPE -> t("واردة", "Incoming") to "#0277BD"
-                    CallLog.Calls.OUTGOING_TYPE -> t("صادرة", "Outgoing") to "#1E9E5A"
+                    CallLog.Calls.INCOMING_TYPE -> t("واردة", "Incoming") to hex("incoming", "#0277BD")
+                    CallLog.Calls.OUTGOING_TYPE -> t("صادرة", "Outgoing") to hex("outgoing", "#1E9E5A")
                     else -> "" to "#808080"
                 }
-                val main = if (x.type == CallLog.Calls.MISSED_TYPE) tint(color) else if (dark) Color.WHITE else Color.parseColor("#16181A")
+                val main = if (x.type == CallLog.Calls.MISSED_TYPE) tint(color) else paint("text", if (dark) "#FFFFFF" else "#16181A")
                 val q = input.text.toString().trim()
                 val named = x.name?.takeIf { it.isNotEmpty() }
                 val number = shownNumber(x.number)
