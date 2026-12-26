@@ -392,15 +392,8 @@ class MainActivity : Activity() {
             if (it.moveToFirst()) page = android.provider.ContactsContract.Contacts.getLookupUri(it.getLong(0), it.getString(1))
         }
         val intent = page?.let { Intent(Intent.ACTION_VIEW).setDataAndType(it, android.provider.ContactsContract.Contacts.CONTENT_ITEM_TYPE) }
-            ?: unsavedChooser(n)
+            ?: Intent(Intent.ACTION_INSERT, android.provider.ContactsContract.Contacts.CONTENT_URI).putExtra("phone", n)
         try { startActivity(intent) } catch (e: Exception) { Toast.makeText(this, t("مفيش تطبيق مناسب", "No app found"), Toast.LENGTH_SHORT).show() }
-    }
-
-    private fun unsavedChooser(n: String): Intent {
-        var d = digits(n)
-        d = when { d.startsWith("00") -> d.drop(2); d.startsWith("01") && d.length == 11 -> "2$d"; else -> d }
-        return Intent.createChooser(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", n, null)), t("افتح بواسطة", "Open with"))
-            .putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$d"))))
     }
 
     private fun speed(k: String) {
@@ -458,7 +451,7 @@ class MainActivity : Activity() {
                 row.addView(side, LinearLayout.LayoutParams(-2, -2))
                 val gestures = GestureDetector(this@MainActivity, object : GestureDetector.SimpleOnGestureListener() {
                     override fun onSingleTapUp(e: MotionEvent): Boolean {
-                        openWith(item.number)
+                        if (item.count > 0 && e.x >= side.left && e.x <= side.right) details(item) else openWith(item.number)
                         return true
                     }
                     override fun onLongPress(e: MotionEvent) {
