@@ -26,7 +26,7 @@ class SettingsActivity : PreferenceActivity() {
 
         var g = group(t("المظهر العام", "Theme and language"))
         list(g, "theme", t("الثيم", "Theme"), arrayOf(t("فاتح", "Light"), t("غامق", "Dark"), t("أزرق", "Blue")), arrayOf("light", "dark", "blue"), "light")
-        list(g, "lang", t("لغة البرنامج", "App language"), arrayOf("العربية", "English", t("لغة الموبايل", "System")), arrayOf("ar", "en", "sys"), "ar")
+        list(g, "lang", t("لغة البرنامج", "App language"), arrayOf("العربية", "English", t("لغة الموبايل", "System")), arrayOf("ar", "en", "sys"), "en")
         g = group(t("الشكل", "Appearance"))
         check(g, "full", t("ملء الشاشة", "Full screen"), false)
         list(g, "text", t("حجم الخط", "Text size"), sizes, arrayOf("16", "19", "23"), "19")
@@ -53,7 +53,7 @@ class SettingsActivity : PreferenceActivity() {
         g = group(t("الاتصال", "Calling"))
         list(g, "sim", t("الشريحة الافتراضية", "Default SIM"), arrayOf(t("اسأل دايمًا", "Ask always"), "SIM 1", "SIM 2"), arrayOf("0", "1", "2"), "0")
         g = group(t("عن البرنامج", "About"))
-        g.addPreference(Preference(this).apply { title = t("الإصدار", "Version"); summary = "0.7" })
+        g.addPreference(Preference(this).apply { title = t("الإصدار", "Version"); summary = "0.8" })
         g.addPreference(Preference(this).apply { title = t("المطور", "Developer"); summary = "م. محمد حسني سيد\neng_hosnysayed@yahoo.com" })
     }
 }
