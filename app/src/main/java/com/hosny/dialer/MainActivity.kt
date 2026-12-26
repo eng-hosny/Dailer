@@ -327,12 +327,18 @@ class MainActivity : Activity() {
             .setNegativeButton(t("إغلاق", "Close"), null).show()
     }
 
+    // Opens the contact's page in whichever contacts app the phone uses; unsaved numbers open "new contact"
     private fun openWith(n: String) {
-        var d = digits(n)
-        d = when { d.startsWith("00") -> d.drop(2); d.startsWith("01") && d.length == 11 -> "2$d"; else -> d }
-        val chooser = Intent.createChooser(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", n, null)), t("افتح بواسطة", "Open with"))
-        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$d"))))
-        try { startActivity(chooser) } catch (e: Exception) { dial(Uri.fromParts("tel", n, null)) }
+        val cc = android.provider.ContactsContract.Contacts.CONTENT_URI
+        var page: Uri? = null
+        if (has(READ_CONTACTS)) contentResolver.query(
+            Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(n)),
+            arrayOf("_id", "lookup"), null, null, null)?.use {
+            if (it.moveToFirst()) page = android.provider.ContactsContract.Contacts.getLookupUri(it.getLong(0), it.getString(1))
+        }
+        val intent = page?.let { Intent(Intent.ACTION_VIEW).setDataAndType(it, android.provider.ContactsContract.Contacts.CONTENT_ITEM_TYPE) }
+            ?: Intent(Intent.ACTION_INSERT, cc).putExtra("phone", n)
+        try { startActivity(intent) } catch (e: Exception) { Toast.makeText(this, t("مفيش تطبيق مناسب", "No app found"), Toast.LENGTH_SHORT).show() }
     }
 
     private fun speed(k: String) {
