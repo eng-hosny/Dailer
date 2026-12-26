@@ -385,7 +385,6 @@ class MainActivity : Activity() {
 
     // Opens the contact's page in whichever contacts app the phone uses; unsaved numbers open "new contact"
     private fun openWith(n: String) {
-        val cc = android.provider.ContactsContract.Contacts.CONTENT_URI
         var page: Uri? = null
         if (has(READ_CONTACTS)) contentResolver.query(
             Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(n)),
@@ -393,14 +392,15 @@ class MainActivity : Activity() {
             if (it.moveToFirst()) page = android.provider.ContactsContract.Contacts.getLookupUri(it.getLong(0), it.getString(1))
         }
         val intent = page?.let { Intent(Intent.ACTION_VIEW).setDataAndType(it, android.provider.ContactsContract.Contacts.CONTENT_ITEM_TYPE) }
-            ?: Intent(Intent.ACTION_INSERT, cc).putExtra("phone", n)
+            ?: unsavedChooser(n)
         try { startActivity(intent) } catch (e: Exception) { Toast.makeText(this, t("مفيش تطبيق مناسب", "No app found"), Toast.LENGTH_SHORT).show() }
     }
 
-    // Android has no standard "history of one number" intent, so this opens the other app's call log
-    private fun openHistory(x: Item) {
-        try { startActivity(Intent(Intent.ACTION_VIEW).setType(CallLog.Calls.CONTENT_TYPE)) }
-        catch (e: Exception) { details(x) }
+    private fun unsavedChooser(n: String): Intent {
+        var d = digits(n)
+        d = when { d.startsWith("00") -> d.drop(2); d.startsWith("01") && d.length == 11 -> "2$d"; else -> d }
+        return Intent.createChooser(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", n, null)), t("افتح بواسطة", "Open with"))
+            .putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$d"))))
     }
 
     private fun speed(k: String) {
@@ -458,8 +458,7 @@ class MainActivity : Activity() {
                 row.addView(side, LinearLayout.LayoutParams(-2, -2))
                 val gestures = GestureDetector(this@MainActivity, object : GestureDetector.SimpleOnGestureListener() {
                     override fun onSingleTapUp(e: MotionEvent): Boolean {
-                        val onPhoto = if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) e.x > row.width - dp(72) else e.x < dp(72)
-                        if (onPhoto) openHistory(item) else openWith(item.number)
+                        openWith(item.number)
                         return true
                     }
                     override fun onLongPress(e: MotionEvent) {
