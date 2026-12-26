@@ -433,7 +433,7 @@ class MainActivity : Activity() {
         override fun getView(p: Int, v: View?, parent: ViewGroup): View {
             val h = v?.tag as? Holder ?: Holder()
             h.bind(shown[p])
-            return h.row
+            return h.frame
         }
 
         private fun text(size: Float, end: Boolean = false) = TextView(context()).apply {
@@ -445,6 +445,25 @@ class MainActivity : Activity() {
         inner class Holder {
             lateinit var item: Item
             val row = LinearLayout(context()).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(4), dp(4), dp(4)) }
+            val frame = FrameLayout(context())
+            private val hint = TextView(context()).apply { textSize = 17f; setTextColor(Color.WHITE); setPadding(dp(24), 0, dp(24), 0) }
+
+            // Green behind a swipe to the right, blue behind a swipe to the left
+            private fun reveal(dx: Float) {
+                val right = dx > 0
+                frame.setBackgroundColor(Color.parseColor(if (right) "#1E9E5A" else "#1976D2"))
+                val action = prefs.getString(if (right) "swipeR" else "swipeL", if (right) "call" else "sms")
+                hint.text = when (action) { "call" -> "✆  " + t("اتصال", "Call"); "sms" -> "✉  " + t("رسالة", "SMS"); "wa" -> "WhatsApp"; else -> "" }
+                hint.textDirection = View.TEXT_DIRECTION_LOCALE
+                hint.gravity = if (right) Gravity.LEFT else Gravity.RIGHT
+                hint.alpha = (abs(dx) / dp(100)).coerceAtMost(1f)
+            }
+
+            private fun settle() {
+                row.animate().translationX(0f).setDuration(220)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .withEndAction { frame.setBackgroundColor(Color.TRANSPARENT); hint.text = "" }.start()
+            }
             private val round = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, o: android.graphics.Outline) = o.setOval(0, 0, v.width, v.height)
             }
@@ -458,7 +477,10 @@ class MainActivity : Activity() {
             private val length = text(12f, true).apply { setTextColor(Color.GRAY) }
 
             init {
-                row.tag = this
+                frame.tag = this
+                row.setBackgroundColor(pageColor)
+                frame.addView(hint, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
+                frame.addView(row, -1, -2)
                 val face = FrameLayout(context())
                 face.addView(initial, -1, -1); face.addView(image, -1, -1); face.addView(star)
                 row.addView(face, LinearLayout.LayoutParams(dp(54), dp(54)))
@@ -489,10 +511,10 @@ class MainActivity : Activity() {
                     when (e.actionMasked) {
                         MotionEvent.ACTION_DOWN -> { startX = e.rawX; startY = e.rawY }
                         MotionEvent.ACTION_MOVE -> if (on("swipe") && abs(dx) > dp(20) && abs(dx) > abs(e.rawY - startY)) {
-                            view.parent.requestDisallowInterceptTouchEvent(true); view.translationX = dx
+                            view.parent.requestDisallowInterceptTouchEvent(true); reveal(dx); view.translationX = dx
                         }
-                        MotionEvent.ACTION_UP -> { view.translationX = 0f; if (on("swipe")) { if (dx > dp(100)) act(prefs.getString("swipeR", "call")!!, item.number) else if (dx < -dp(100)) act(prefs.getString("swipeL", "sms")!!, item.number) } }
-                        MotionEvent.ACTION_CANCEL -> view.translationX = 0f
+                        MotionEvent.ACTION_UP -> { settle(); if (on("swipe")) { if (dx > dp(100)) act(prefs.getString("swipeR", "call")!!, item.number) else if (dx < -dp(100)) act(prefs.getString("swipeL", "sms")!!, item.number) } }
+                        MotionEvent.ACTION_CANCEL -> settle()
                     }
                     true
                 }
@@ -500,7 +522,8 @@ class MainActivity : Activity() {
 
             fun bind(x: Item) {
                 item = x
-                row.translationX = 0f
+                row.animate().cancel(); row.translationX = 0f
+                frame.setBackgroundColor(Color.TRANSPARENT); hint.text = ""
                 val (label, color) = when (x.type) {
                     CallLog.Calls.MISSED_TYPE -> t("فائتة", "Missed") to hex("missed", "#C62828")
                     CallLog.Calls.REJECTED_TYPE -> t("مرفوضة", "Rejected") to "#B45309"
