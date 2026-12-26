@@ -134,7 +134,11 @@ class MainActivity : Activity() {
         val people = icon("👤") { open("content://contacts/people/") }
         people.setOnLongClickListener { keyboard(); true }
         bottom.addView(people, cell())
-        val green = key("✆", "#00C853", Color.WHITE) {
+        val green = ImageButton(this).apply {
+            setImageResource(R.drawable.call_pill); scaleType = ImageView.ScaleType.FIT_CENTER
+            background = null; setPadding(0, 0, 0, 0); contentDescription = t("اتصال", "Call")
+        }
+        green.setOnClickListener {
             if (pad.visibility != View.VISIBLE) pad.visibility = View.VISIBLE
             else {
                 val n = input.text.toString()
@@ -142,10 +146,7 @@ class MainActivity : Activity() {
                 if (target != null) call(target)
             }
         }
-        green.textSize = 30f
-        green.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#00C853")) }
-        bottom.addView(green, LinearLayout.LayoutParams(dp(68), dp(68)).apply { setMargins(dp(12), dp(6), dp(12), dp(6)) })
-        bottom.addView(View(this), cell())
+        bottom.addView(green, LinearLayout.LayoutParams(dp(134), dp(60)).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         val del = icon("⌫") { val x = input.text; if (x.isNotEmpty()) x.delete(x.length - 1, x.length) }
         del.setOnLongClickListener { if (input.text.isEmpty()) select(1) else input.text.clear(); true }
         bottom.addView(del, cell())
@@ -326,6 +327,14 @@ class MainActivity : Activity() {
             .setNegativeButton(t("إغلاق", "Close"), null).show()
     }
 
+    private fun openWith(n: String) {
+        var d = digits(n)
+        d = when { d.startsWith("00") -> d.drop(2); d.startsWith("01") && d.length == 11 -> "2$d"; else -> d }
+        val chooser = Intent.createChooser(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", n, null)), t("افتح بواسطة", "Open with"))
+        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$d"))))
+        try { startActivity(chooser) } catch (e: Exception) { dial(Uri.fromParts("tel", n, null)) }
+    }
+
     private fun speed(k: String) {
         val saved = prefs.getString("sp$k", null)
         if (saved != null) { call(saved); return }
@@ -388,7 +397,11 @@ class MainActivity : Activity() {
             row.addView(side, LinearLayout.LayoutParams(-2, -2))
 
             val gestures = GestureDetector(this@MainActivity, object : GestureDetector.SimpleOnGestureListener() {
-                override fun onSingleTapUp(e: MotionEvent): Boolean { details(x); return true }
+                override fun onSingleTapUp(e: MotionEvent): Boolean {
+                    val onPhoto = if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) e.x > row.width - dp(72) else e.x < dp(72)
+                    if (onPhoto) details(x) else openWith(x.number)
+                    return true
+                }
                 override fun onLongPress(e: MotionEvent) {
                     AlertDialog.Builder(this@MainActivity).setTitle(x.number)
                         .setItems(arrayOf(t("واتساب", "WhatsApp"), t("رسالة", "SMS"), t("اتصال", "Call"))) { _, i ->
