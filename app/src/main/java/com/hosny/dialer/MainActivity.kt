@@ -32,8 +32,8 @@ fun isArabic(c: android.content.Context): Boolean {
 class MainActivity : Activity() {
     private var snapshot = ""
     private var allCalls = listOf<Item>()
-    private var missedMode = false
-    private lateinit var title: TextView
+    private var tab = 0
+    private val tabs = mutableListOf<TextView>()
     private fun line() = View(this).apply { setBackgroundColor(Color.parseColor(if (dark) "#3A3F44" else "#D6D6D6")) }
     private val tone by lazy { android.media.ToneGenerator(android.media.AudioManager.STREAM_DTMF, 60) }
     private fun on(k: String, def: Boolean = true) = prefs.getBoolean(k, def)
@@ -68,20 +68,37 @@ class MainActivity : Activity() {
         if (on("full", false)) window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         requestedOrientation = if (on("rotate", false)) -1 else 1
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pageColor); layoutDirection = if (arabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR }
-        title = TextView(this).apply {
-            text = t("← المكالمات الفائتة", "← Missed calls"); textSize = 19f; setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor(barColor))
-            setPadding(dp(16), dp(14), dp(16), dp(14)); visibility = View.GONE; setOnClickListener { missed(false) }
+        root.isFocusableInTouchMode = true
+        input = EditText(this).apply {
+            hint = t("بحث في الأسماء والمكالمات", "Search contacts & call logs"); inputType = InputType.TYPE_CLASS_TEXT
+            textSize = 17f; background = bg(if (dark) "#2A2E32" else "#EEF0F2"); setPadding(dp(16), dp(10), dp(16), dp(10))
+            if (dark) { setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY) }
+            setOnClickListener { pad.visibility = View.GONE }
+            setOnFocusChangeListener { _, f -> if (f) pad.visibility = View.GONE }
         }
-        root.addView(title)
+        val search = LinearLayout(this).apply { setPadding(dp(8), dp(8), dp(8), 0); gravity = Gravity.CENTER_VERTICAL }
+        search.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        search.addView(key("⋮", "#00000000", Color.GRAY) { startActivity(Intent(this, SettingsActivity::class.java)) }.also { it.stateListAnimator = null },
+            LinearLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(search)
+        val strip = LinearLayout(this)
+        tabs.clear()
+        listOf(Triple("✆", t("الكل", "All calls"), "#1E9E5A"), Triple("↩", t("فائتة", "Missed"), "#C62828"),
+            Triple("↙", t("مستلمة", "Received"), "#0277BD"), Triple("↗", t("صادرة", "Outgoing"), "#1E9E5A"),
+            Triple("★", t("المفضلة", "Favorites"), "#F5A000")).forEachIndexed { i, (ic, name, c) ->
+            val label = android.text.SpannableString("$ic\n$name")
+            label.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(c)), 0, ic.length, 0)
+            label.setSpan(android.text.style.RelativeSizeSpan(1.6f), 0, ic.length, 0)
+            val v = TextView(this).apply { text = label; textSize = 12f; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(6)); setOnClickListener { select(i) } }
+            tabs.add(v)
+            strip.addView(v, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        root.addView(strip)
+        root.addView(line(), -1, dp(1))
+        styleTabs()
         val list = ListView(this).apply { adapter = this@MainActivity.adapter }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        input = EditText(this).apply {
-            hint = t("اكتب اسم أو رقم", "Enter name or number"); inputType = InputType.TYPE_CLASS_TEXT
-            showSoftInputOnFocus = false; gravity = Gravity.CENTER; textSize = 26f; visibility = View.GONE
-            if (dark) { setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY) }
-        }
-        root.addView(input)
         list.divider = null
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(v: AbsListView?, state: Int) { if (state == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) pad.visibility = View.GONE }
@@ -96,10 +113,11 @@ class MainActivity : Activity() {
                 val label = android.text.SpannableString("$d $sub")
                 label.setSpan(android.text.style.RelativeSizeSpan(0.45f), 1, label.length, 0)
                 label.setSpan(android.text.style.ForegroundColorSpan(Color.GRAY), 1, label.length, 0)
-                val k = key("", "#00000000", Color.parseColor(if (d in "*#") "#808080" else "#0A84C6")) {
+                val k = key("", "#00000000", if (dark) Color.WHITE else Color.BLACK) {
                     input.append(d)
                     if (on("tones")) tone.startTone("123456789".indexOf(d).let { if (it >= 0) it + 1 else when (d) { "*" -> 10; "#" -> 11; else -> 0 } }, 120)
                 }
+                k.background = GradientDrawable().apply { setColor(Color.parseColor(if (dark) "#2A2E32" else "#FFFFFF")); cornerRadius = dp(40).toFloat(); setStroke(dp(1), Color.parseColor("#C4C8CC")) }
                 k.text = label; k.textSize = num("keyText", 16) * 2f; k.stateListAnimator = null
                 k.setOnTouchListener { v, e -> if (e.action == MotionEvent.ACTION_DOWN && on("haptic")) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); false }
                 k.setOnLongClickListener { if (d == "0") input.append("+") else if (d in "23456789") speed(d); true }
@@ -116,7 +134,6 @@ class MainActivity : Activity() {
         val people = icon("👤") { open("content://contacts/people/") }
         people.setOnLongClickListener { keyboard(); true }
         bottom.addView(people, cell())
-        bottom.addView(icon("⚙") { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }, cell())
         val green = key("✆", "#00C853", Color.WHITE) {
             if (pad.visibility != View.VISIBLE) pad.visibility = View.VISIBLE
             else {
@@ -130,7 +147,7 @@ class MainActivity : Activity() {
         bottom.addView(green, LinearLayout.LayoutParams(dp(68), dp(68)).apply { setMargins(dp(12), dp(6), dp(12), dp(6)) })
         bottom.addView(View(this), cell())
         val del = icon("⌫") { val x = input.text; if (x.isNotEmpty()) x.delete(x.length - 1, x.length) }
-        del.setOnLongClickListener { if (input.text.isEmpty()) missed(true) else input.text.clear(); true }
+        del.setOnLongClickListener { if (input.text.isEmpty()) select(1) else input.text.clear(); true }
         bottom.addView(del, cell())
         root.addView(bottom)
         setContentView(root)
@@ -144,19 +161,19 @@ class MainActivity : Activity() {
         requestPermissions(arrayOf(READ_CALL_LOG, READ_CONTACTS, CALL_PHONE, READ_PHONE_STATE, "android.permission.READ_PHONE_NUMBERS"), 1)
     }
 
-    private fun missed(open: Boolean) {
-        missedMode = open
-        title.visibility = if (open) View.VISIBLE else View.GONE
-        pad.visibility = if (open) View.GONE else View.VISIBLE
-        filter()
+    private fun styleTabs() = tabs.forEachIndexed { i, v ->
+        v.setTextColor(if (dark) Color.WHITE else Color.DKGRAY)
+        v.setTypeface(null, if (i == tab) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        v.background = if (i == tab) bg(if (dark) "#33383D" else "#E3F3E9") else null
     }
 
+    private fun select(i: Int) { tab = i; styleTabs(); filter() }
+
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (missedMode) missed(false) else super.onBackPressed() }
+    override fun onBackPressed() { if (tab != 0) select(0) else super.onBackPressed() }
 
     private fun keyboard() {
         pad.visibility = View.GONE
-        input.visibility = View.VISIBLE
         input.requestFocus()
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, 0)
     }
@@ -191,25 +208,58 @@ class MainActivity : Activity() {
 
     private fun same(n: String) = digits(n).takeLast(10).ifEmpty { n }
     private fun digits(s: String) = s.filter { it.isDigit() }
-    private fun t9(name: String) = name.lowercase().map { ch -> groups.firstOrNull { ch in it.first }?.second ?: if (ch == ' ') " " else "" }.joinToString("")
+    private fun dialable(q: String) = q.all { it in "0123456789*#+" }
 
-    private fun matches(i: Item, q: String): Boolean {
-        if (!q.all { it in "0123456789*#+" }) return i.name?.contains(q, true) == true
-        val d = digits(q)
-        if (d.isNotEmpty() && digits(i.number).contains(d)) return true
-        val words = t9(i.name ?: return false).split(" ")
-        return words.indices.any { words.drop(it).joinToString("").startsWith(q) }
+    // T9 match ignoring spaces; a leading "0" typed as a name (0 Hosny) also counts as the letter O
+    private fun hit(name: String, q: String): IntRange? {
+        if (!dialable(q)) { val i = name.indexOf(q, ignoreCase = true); return if (i < 0) null else i until i + q.length }
+        for (zeroIsO in listOf(false, true)) {
+            val code = StringBuilder()
+            val at = mutableListOf<Int>()
+            name.lowercase().forEachIndexed { i, ch ->
+                val d = if (ch.isDigit()) (if (ch == '0' && zeroIsO) "6" else ch.toString()) else groups.firstOrNull { ch in it.first }?.second
+                if (d != null) { code.append(d); at.add(i) }
+            }
+            for (k in at.indices) if ((at[k] == 0 || name.getOrNull(at[k] - 1) == ' ') && code.startsWith(q, k)) return at[k]..at[k + q.length - 1]
+        }
+        return null
     }
+
+    private fun numberHit(number: String, q: String): IntRange? {
+        val d = digits(q)
+        if (d.isEmpty() || !dialable(q)) return null
+        val at = number.indices.filter { number[it].isDigit() }
+        val i = at.map { number[it] }.joinToString("").indexOf(d)
+        return if (i < 0) null else at[i]..at[i + d.length - 1]
+    }
+
+    private fun mark(text: String, range: IntRange?): CharSequence = android.text.SpannableString(text).apply {
+        if (range != null && range.last < length) {
+            setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#FF6D00")), range.first, range.last + 1, 0)
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), range.first, range.last + 1, 0)
+        }
+    }
+
+    private fun matches(i: Item, q: String) = numberHit(i.number, q) != null || i.name?.let { hit(it, q) } != null
+
+    private fun byType(type: Int) = allCalls.filter { it.type == type }.groupBy { same(it.number) }.map { (_, c) -> c.first().copy(count = c.size) }
 
     private fun filter() {
         val q = input.text.toString().trim()
-        shown = if (missedMode) allCalls.filter { it.type == CallLog.Calls.MISSED_TYPE && (q.isEmpty() || matches(it, q)) } else if (q.isEmpty()) recents else {
-            val found = recents.filter { matches(it, q) }
-            val seen = found.map { same(it.number) }.toSet()
-            val typed = if (q.all { it in "0123456789*#+" }) listOf(Item(t("الرقم المكتوب", "Typed number"), q)) else listOf()
-            found + (if (on("useContacts")) contacts.filter { same(it.number) !in seen && matches(it, q) } else listOf()) + typed
+        val base = when (tab) {
+            1 -> byType(CallLog.Calls.MISSED_TYPE)
+            2 -> byType(CallLog.Calls.INCOMING_TYPE)
+            3 -> byType(CallLog.Calls.OUTGOING_TYPE)
+            4 -> contacts.filter { it.star }
+            else -> recents
         }
-        input.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
+        shown = if (q.isEmpty()) base else {
+            val found = base.filter { matches(it, q) }
+            val seen = found.map { same(it.number) }.toSet()
+            val more = if (tab == 0 && on("useContacts")) contacts.filter { same(it.number) !in seen && matches(it, q) } else listOf()
+            val typed = if (tab == 0 && dialable(q)) listOf(Item(t("الرقم المكتوب", "Typed number"), q)) else listOf()
+            found + more + typed
+        }
         adapter.notifyDataSetChanged()
     }
 
@@ -301,7 +351,7 @@ class MainActivity : Activity() {
                 else -> "" to if (dark) "#F4F4F4" else "#16181A"
             }
             val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(4), dp(4), dp(4)) }
-            fun text(v: String, size: Float, c: Int, end: Boolean = false) = TextView(context()).apply {
+            fun text(v: CharSequence, size: Float, c: Int, end: Boolean = false) = TextView(context()).apply {
                 text = v; textSize = size; setTextColor(c); maxLines = 1; if (end) gravity = Gravity.END
             }
             val round = object : ViewOutlineProvider() {
@@ -315,8 +365,12 @@ class MainActivity : Activity() {
 
             val main = tint(if (x.type == CallLog.Calls.MISSED_TYPE) color else "#16181A").let { if (dark && x.type != CallLog.Calls.MISSED_TYPE) Color.WHITE else it }
             val mid = LinearLayout(context()).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(6), 0) }
-            mid.addView(text(x.name?.takeIf { it.isNotEmpty() } ?: shownNumber(x.number), num("text", 19).toFloat(), main))
-            mid.addView(text("${x.kind} ${shownNumber(x.number)}".trim(), 13f, Color.GRAY))
+            val q = input.text.toString().trim()
+            val named = x.name?.takeIf { it.isNotEmpty() }
+            val number = shownNumber(x.number)
+            mid.addView(text(if (named != null) mark(named, if (q.isEmpty()) null else hit(named, q)) else mark(number, numberHit(number, q)), num("text", 19).toFloat(), main))
+            val prefix = if (x.kind.isEmpty()) "" else "${x.kind} "
+            mid.addView(text(mark(prefix + number, numberHit(number, q)?.let { it.first + prefix.length..it.last + prefix.length }), 13f, Color.GRAY))
             val arrow = when (x.type) { CallLog.Calls.OUTGOING_TYPE -> "↗ "; 0 -> ""; else -> "↙ " }
             val time = if (x.date > 0) android.text.format.DateUtils.getRelativeTimeSpanString(x.date).toString() else ""
             mid.addView(text(arrow + time, 12f, tint(color)))
@@ -324,12 +378,14 @@ class MainActivity : Activity() {
 
             val side = LinearLayout(context()).apply { orientation = LinearLayout.VERTICAL }
             if (x.count > 0) {
-                side.addView(text("(${x.count})", 16f, main, true), -1, -2)
+                val icon = when (x.type) { CallLog.Calls.OUTGOING_TYPE -> "↗"; CallLog.Calls.MISSED_TYPE -> "↩"; else -> "↙" }
+                val head = android.text.SpannableString("$icon (${x.count})")
+                head.setSpan(android.text.style.ForegroundColorSpan(tint(color)), 0, 1, 0)
+                head.setSpan(android.text.style.RelativeSizeSpan(1.5f), 0, 1, 0)
+                side.addView(text(head, 16f, main, true), -1, -2)
                 side.addView(text("$label " + android.text.format.DateUtils.formatElapsedTime(x.dur), 12f, Color.GRAY, true), -1, -2)
             }
             row.addView(side, LinearLayout.LayoutParams(-2, -2))
-            row.addView(View(context()).apply { setBackgroundColor(if (x.type == 0) Color.TRANSPARENT else Color.parseColor(color)) },
-                LinearLayout.LayoutParams(dp(5), dp(58)).apply { marginStart = dp(6) })
 
             val gestures = GestureDetector(this@MainActivity, object : GestureDetector.SimpleOnGestureListener() {
                 override fun onSingleTapUp(e: MotionEvent): Boolean { details(x); return true }
