@@ -255,6 +255,8 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() { super.onResume(); if (snapshot != prefs.all.toString()) recreate() else { watch(); load() } }
+    // Leaving the app (another app, home, screen off) clears what was typed
+    override fun onStop() { super.onStop(); input.text.clear() }
     override fun onPause() { super.onPause(); contentResolver.unregisterContentObserver(observer); handler.removeCallbacks(reload) }
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
